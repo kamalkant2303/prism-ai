@@ -25,26 +25,27 @@ app.add_middleware(
 rag_engine = GroundingEngine()
 
 def get_free_image_url(prompt: str) -> str:
-    # Truncate and encode the prompt safely
-    safe_prompt = prompt[:200]
+    # Truncate prompt safely and encode characters
+    safe_prompt = prompt[:250]
     encoded_prompt = urllib.parse.quote(safe_prompt, safe='')
     
-    # Reliable dynamic placeholder for instant testing without API keys
-    return f"https://picsum.photos/seed/{encoded_prompt}/1024/1024"
+    # Generates high-definition, unbranded (nologo=true) custom visual assets
+    return f"https://image.pollinations.ai/prompt/{encoded_prompt}?width=1024&height=1024&nologo=true&seed=42"
 
 @app.post("/api/v1/agent/execute", response_model=AgentResponse)
 async def execute_agent(request: AgentRequest):
     try:
         role_config = RoleManager.get_role_config(request.role)
+        
+        # Grounding context retrieval
         context = rag_engine.retrieve_context(request.query)
 
         llm = ChatGoogleGenerativeAI(
-            model="gemini-3-flash-preview", 
+            model="gemini-3.5-flash", 
             temperature=role_config["temperature"],
             google_api_key=os.getenv("GEMINI_API_KEY")
         )
         
-        # Native Structured Outputs guarantees perfect JSON escaping
         structured_llm = llm.with_structured_output(AgentResponse)
 
         system_prompt = (
@@ -60,16 +61,22 @@ async def execute_agent(request: AgentRequest):
         chain = prompt | structured_llm
         response = chain.invoke({"user_query": request.query})
 
+        # Override and enforce Graphic Designer constraints
         if request.role == "graphic_designer":
             image_url = get_free_image_url(request.query)
-            if not response.graphic_files:
-                response.graphic_files = []
-                
-            response.graphic_files.insert(0, CodeBlock(
-                filename="concept_design.png",
-                language="image", 
-                code=image_url 
-            ))
+            
+            # Wipe developer artifacts for Iris
+            response.file_structure = ""
+            response.frontend_files = []
+            response.backend_files = []
+            
+            response.graphic_files = [
+                CodeBlock(
+                    filename="concept_design_hd.png",
+                    language="image", 
+                    code=image_url 
+                )
+            ]
 
         return response
 
